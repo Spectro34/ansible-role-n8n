@@ -1,0 +1,56 @@
+# n8n Platform Deployment - Extra Variables
+# Copy this to extra_vars.yml and customize
+
+# ============================================================================
+# REQUIRED VARIABLES
+# ============================================================================
+
+# Kubernetes namespace where n8n will be deployed
+n8n_namespace: "n8n"
+
+# Hostname for n8n ingress (HTTPS access)
+# Must be a valid DNS name or configured in /etc/hosts
+n8n_hostname: "n8n.private-ai.suse.demo"
+
+# PostgreSQL password for n8n database
+# Must be a strong password for production use
+# Consider using Ansible Vault for this value
+n8n_postgresql_password: "changeme"
+
+# ============================================================================
+# OPTIONAL VARIABLES
+# ============================================================================
+
+# n8n Image Configuration
+# n8n_image:
+#   repository: "n8nio/n8n"
+#   tag: "latest"
+#   pull_policy: "IfNotPresent"
+
+# Number of n8n pod replicas
+# n8n_replicas: 1
+
+# Storage Configuration
+# n8n_storage:
+#   enabled: true
+#   size: "10Gi"
+#   storage_class: "local-path"
+
+# Ingress Configuration
+# n8n_ingress:
+#   enabled: true
+#   class: "nginx"
+#   hostname: "{{ n8n_hostname }}"
+#   tls:
+#     enabled: true
+
+# Resource Limits
+# n8n_resources:
+#   requests:
+#     memory: "512Mi"
+#     cpu: "250m"
+#   limits:
+#     memory: "2Gi"
+#     cpu: "1000m"
+
+

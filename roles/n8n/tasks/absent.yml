@@ -1,0 +1,58 @@
+---
+# Tasks for removing n8n (state: absent)
+
+- name: Check if n8n deployment exists
+  shell: kubectl get deployment {{ n8n_release_name }} -n {{ n8n_namespace }} 2>&1
+  register: n8n_deployment
+  changed_when: false
+  failed_when: false
+
+- name: Delete n8n ingress
+  shell: kubectl delete ingress {{ n8n_release_name }} -n {{ n8n_namespace }} || true
+  when: n8n_ingress.enabled | bool
+  failed_when: false
+
+- name: Delete n8n service
+  shell: kubectl delete service {{ n8n_release_name }} -n {{ n8n_namespace }} || true
+  failed_when: false
+
+- name: Delete n8n deployment
+  shell: kubectl delete deployment {{ n8n_release_name }} -n {{ n8n_namespace }} || true
+  when: n8n_deployment.rc == 0
+  register: delete_deployment
+  failed_when: false
+
+- name: Wait for n8n pods to terminate
+  shell: |
+    kubectl wait --for=delete pod \
+      -l app=n8n \
+      -n {{ n8n_namespace }} \
+      --timeout=60s || true
+  when: n8n_deployment.rc == 0
+  failed_when: false
+
+- name: Delete n8n PVC
+  shell: kubectl delete pvc n8n-data -n {{ n8n_namespace }} || true
+  when: n8n_storage.enabled | bool
+  failed_when: false
+
+- name: Delete n8n database credentials secret
+  shell: kubectl delete secret n8n-db-credentials -n {{ n8n_namespace }} || true
+  failed_when: false
+
+- name: Delete PostgreSQL if enabled
+  include_tasks: postgresql_absent.yml
+  when: n8n_postgresql.enabled | bool
+
+- name: Delete namespace (optional)
+  shell: kubectl delete namespace {{ n8n_namespace }} || true
+  when: n8n_delete_namespace | default(false) | bool
+  failed_when: false
+
+- name: Display teardown status
+  debug:
+    msg:
+      - "N8N teardown completed!"
+      - "All n8n resources have been removed from namespace: {{ n8n_namespace }}"
+      - "Note: Namespace still exists. Set n8n_delete_namespace=true to remove it."
+

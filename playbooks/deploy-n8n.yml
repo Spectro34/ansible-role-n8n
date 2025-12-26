@@ -1,0 +1,14 @@
+---
+# Deploy n8n using the role
+# This playbook is idempotent and can be run multiple times safely
+
+- name: Deploy N8N Workflow Automation
+  hosts: kubernetes
+  become: false
+  gather_facts: true
+
+  roles:
+    - role: ../roles/n8n
+      vars:
+        n8n_state: "present"
+

@@ -1,0 +1,55 @@
+# Ansible
+*.retry
+.vault_pass
+*.vault
+
+# Sensitive files
+extra_vars.yml
+**/extra_vars.yml
+**/vault.yml
+group_vars/**/vault.yml
+*.key
+*.pem
+*.crt
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.log
+*.old
+/tmp/
+*.bak
+
+# Kubernetes
+kubeconfig
+*.kubeconfig
+
+# SSH keys (if accidentally included)
+*.pem
+id_rsa*
+id_ed25519*
+
+# Local configuration
+inventory/hosts.yml
+

@@ -1,0 +1,16 @@
+---
+galaxy_info:
+  author: SUSE AI Stack Team
+  description: Deploy and manage n8n workflow automation on Kubernetes
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Kubernetes
+      versions:
+        - all
+
+dependencies: []
+
+
+
+

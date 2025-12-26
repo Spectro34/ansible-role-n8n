@@ -1,0 +1,63 @@
+---
+# PostgreSQL deployment tasks
+
+- name: Check if PostgreSQL already exists
+  shell: kubectl get statefulset {{ n8n_postgresql.release_name }} -n {{ n8n_namespace }} 2>&1
+  register: postgresql_check
+  changed_when: false
+  failed_when: false
+
+- name: Add bitnami Helm repo
+  shell: helm repo add bitnami https://charts.bitnami.com/bitnami
+  when: postgresql_check.rc != 0
+  changed_when: false
+  failed_when: false
+
+- name: Update Helm repos
+  shell: helm repo update
+  when: postgresql_check.rc != 0
+  changed_when: false
+
+- name: Deploy PostgreSQL via Helm
+  shell: |
+    helm upgrade --install {{ n8n_postgresql.release_name }} bitnami/postgresql \
+      --namespace {{ n8n_namespace }} \
+      --create-namespace \
+      --set auth.database={{ n8n_database.database }} \
+      --set auth.username={{ n8n_database.username }} \
+      --set auth.password={{ n8n_database.password }} \
+      --set persistence.enabled=true \
+      --set persistence.size={{ n8n_postgresql.storage_size }} \
+      --set persistence.storageClass={{ n8n_postgresql.storage_class }} \
+      --set primary.persistence.storageClass={{ n8n_postgresql.storage_class }} \
+      --set volumePermissions.enabled=true
+  when: postgresql_check.rc != 0
+  no_log: true
+  register: postgresql_deploy
+
+- name: Wait for PostgreSQL PVC to be bound
+  shell: |
+    kubectl wait --for=condition=bound pvc/data-{{ n8n_postgresql.release_name }}-0 \
+      -n {{ n8n_namespace }} \
+      --timeout=120s || true
+  when: postgresql_check.rc != 0
+  register: pvc_wait
+  failed_when: false
+  changed_when: false
+
+- name: Wait for PostgreSQL to be ready
+  shell: |
+    kubectl wait --for=condition=ready pod \
+      -l app.kubernetes.io/name=postgresql \
+      -n {{ n8n_namespace }} \
+      --timeout=600s
+  when: postgresql_check.rc != 0
+  register: postgresql_wait
+  until: postgresql_wait.rc == 0
+  retries: 20
+  delay: 15
+  ignore_errors: true
+
+
+
+

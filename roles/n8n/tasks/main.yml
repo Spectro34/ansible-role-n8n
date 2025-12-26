@@ -1,0 +1,6 @@
+---
+# Main tasks for n8n role
+
+- name: Include state-specific tasks
+  include_tasks: "{{ n8n_state }}.yml"
+

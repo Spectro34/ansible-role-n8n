@@ -1,0 +1,68 @@
+---
+# Default variables for n8n role
+
+# Namespace configuration
+n8n_namespace: "n8n"
+n8n_release_name: "n8n"
+
+# N8N application configuration
+n8n_image:
+  repository: "n8nio/n8n"
+  tag: "latest"
+  pull_policy: "IfNotPresent"
+
+n8n_replicas: 1
+
+# Resource limits
+n8n_resources:
+  requests:
+    memory: "512Mi"
+    cpu: "250m"
+  limits:
+    memory: "2Gi"
+    cpu: "1000m"
+
+# Storage configuration
+n8n_storage:
+  enabled: true
+  size: "10Gi"
+  storage_class: "local-path"
+
+# Database configuration
+n8n_database:
+  type: "postgresql"
+  host: "postgresql.{{ n8n_namespace }}.svc.cluster.local"
+  port: 5432
+  database: "n8n"
+  username: "n8n"
+  password: "changeme"  # Should be overridden in vars or vault
+  ssl_enabled: false
+
+# PostgreSQL deployment
+n8n_postgresql:
+  enabled: true
+  release_name: "postgresql"
+  storage_size: "20Gi"
+  storage_class: "local-path"
+
+# Ingress configuration
+n8n_ingress:
+  enabled: true
+  class: "nginx"
+  hostname: "n8n.private-ai.suse.demo"
+  tls:
+    enabled: true
+    secret_name: "n8n-tls"
+
+# Service configuration
+n8n_service:
+  type: "ClusterIP"
+  port: 80
+  target_port: 5678
+
+# State management
+n8n_state: "present"  # present or absent
+
+
+
+

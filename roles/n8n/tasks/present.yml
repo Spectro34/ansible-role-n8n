@@ -1,0 +1,239 @@
+---
+# Tasks for deploying n8n (state: present)
+
+- name: Create namespace for n8n
+  shell: kubectl create namespace {{ n8n_namespace }} --dry-run=client -o yaml | kubectl apply -f -
+  changed_when: false
+
+- name: Deploy PostgreSQL if enabled
+  include_tasks: postgresql.yml
+  when: n8n_postgresql.enabled | bool
+
+- name: Wait for PostgreSQL service to be ready
+  shell: |
+    kubectl get svc {{ n8n_postgresql.release_name }} -n {{ n8n_namespace }} 2>&1
+  register: postgresql_service
+  until: postgresql_service.rc == 0
+  retries: 30
+  delay: 10
+  when: n8n_postgresql.enabled | bool
+  ignore_errors: true
+
+- name: Create n8n database credentials secret
+  shell: |
+    kubectl create secret generic n8n-db-credentials \
+      --from-literal=DB_TYPE={{ n8n_database.type }} \
+      --from-literal=DB_POSTGRESDB_HOST={{ n8n_database.host }} \
+      --from-literal=DB_POSTGRESDB_PORT={{ n8n_database.port }} \
+      --from-literal=DB_POSTGRESDB_DATABASE={{ n8n_database.database }} \
+      --from-literal=DB_POSTGRESDB_USER={{ n8n_database.username }} \
+      --from-literal=DB_POSTGRESDB_PASSWORD={{ n8n_database.password }} \
+      -n {{ n8n_namespace }} \
+      --dry-run=client -o yaml | kubectl apply -f -
+  no_log: true
+  register: secret_result
+  changed_when: "'created' in secret_result.stdout or 'configured' in secret_result.stdout"
+
+- name: Check if n8n PVC exists
+  shell: kubectl get pvc n8n-data -n {{ n8n_namespace }} 2>&1
+  register: pvc_check
+  changed_when: false
+  failed_when: false
+  when: n8n_storage.enabled | bool
+
+- name: Create n8n persistent volume claim manifest
+  copy:
+    content: |
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: n8n-data
+        namespace: {{ n8n_namespace }}
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: {{ n8n_storage.storage_class }}
+        resources:
+          requests:
+            storage: {{ n8n_storage.size }}
+    dest: /tmp/n8n-pvc.yaml
+  when: n8n_storage.enabled | bool and pvc_check.rc != 0
+
+- name: Apply n8n persistent volume claim
+  shell: kubectl apply -f /tmp/n8n-pvc.yaml
+  when: n8n_storage.enabled | bool and pvc_check.rc != 0
+  register: pvc_result
+
+- name: Wait for PVC to be bound
+  shell: |
+    kubectl wait --for=condition=bound pvc/n8n-data \
+      -n {{ n8n_namespace }} \
+      --timeout=120s || true
+  when: n8n_storage.enabled | bool and (pvc_check.rc != 0 or pvc_result.changed)
+  register: pvc_wait
+  failed_when: false
+  changed_when: false
+
+- name: Check if n8n deployment exists
+  shell: kubectl get deployment {{ n8n_release_name }} -n {{ n8n_namespace }} 2>&1
+  register: deployment_check
+  changed_when: false
+  failed_when: false
+
+- name: Create n8n deployment manifest
+  copy:
+    content: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: {{ n8n_release_name }}
+        namespace: {{ n8n_namespace }}
+        labels:
+          app: n8n
+          component: workflow-automation
+      spec:
+        replicas: {{ n8n_replicas }}
+        selector:
+          matchLabels:
+            app: n8n
+        template:
+          metadata:
+            labels:
+              app: n8n
+              component: workflow-automation
+          spec:
+            containers:
+            - name: n8n
+              image: {{ n8n_image.repository }}:{{ n8n_image.tag }}
+              imagePullPolicy: {{ n8n_image.pullPolicy | default(n8n_image.pull_policy | default('IfNotPresent')) }}
+              ports:
+              - containerPort: 5678
+                name: http
+                protocol: TCP
+              envFrom:
+              - secretRef:
+                  name: n8n-db-credentials
+              volumeMounts:
+              - name: n8n-data
+                mountPath: /home/node/.n8n
+              resources:
+                requests:
+                  memory: {{ n8n_resources.requests.memory }}
+                  cpu: {{ n8n_resources.requests.cpu }}
+                limits:
+                  memory: {{ n8n_resources.limits.memory }}
+                  cpu: {{ n8n_resources.limits.cpu }}
+              livenessProbe:
+                httpGet:
+                  path: /healthz
+                  port: 5678
+                initialDelaySeconds: 30
+                periodSeconds: 10
+                timeoutSeconds: 5
+              readinessProbe:
+                httpGet:
+                  path: /healthz
+                  port: 5678
+                initialDelaySeconds: 10
+                periodSeconds: 5
+                timeoutSeconds: 3
+            volumes:
+            - name: n8n-data
+              persistentVolumeClaim:
+                claimName: n8n-data
+    dest: /tmp/n8n-deployment.yaml
+  when: n8n_storage.enabled | bool
+
+- name: Apply n8n deployment
+  shell: kubectl apply -f /tmp/n8n-deployment.yaml
+  when: n8n_storage.enabled | bool
+  register: deployment_apply
+
+- name: Create n8n service manifest
+  copy:
+    content: |
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: {{ n8n_release_name }}
+        namespace: {{ n8n_namespace }}
+        labels:
+          app: n8n
+      spec:
+        type: {{ n8n_service.type }}
+        selector:
+          app: n8n
+        ports:
+        - port: {{ n8n_service.port }}
+          targetPort: {{ n8n_service.target_port }}
+          protocol: TCP
+          name: http
+    dest: /tmp/n8n-service.yaml
+
+- name: Apply n8n service
+  shell: kubectl apply -f /tmp/n8n-service.yaml
+  register: service_apply
+
+- name: Create n8n ingress manifest
+  copy:
+    content: |
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: {{ n8n_release_name }}
+        namespace: {{ n8n_namespace }}
+        annotations:
+          nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      spec:
+        ingressClassName: {{ n8n_ingress.class }}
+        tls:
+        - hosts:
+          - {{ n8n_ingress.hostname }}
+          secretName: {{ n8n_ingress.tls.secret_name }}
+        rules:
+        - host: {{ n8n_ingress.hostname }}
+          http:
+            paths:
+            - path: /
+              pathType: Prefix
+              backend:
+                service:
+                  name: {{ n8n_release_name }}
+                  port:
+                    number: {{ n8n_service.port }}
+    dest: /tmp/n8n-ingress.yaml
+  when: n8n_ingress.enabled | bool
+
+- name: Apply n8n ingress
+  shell: kubectl apply -f /tmp/n8n-ingress.yaml
+  when: n8n_ingress.enabled | bool
+  register: ingress_apply
+
+- name: Wait for n8n deployment to be ready
+  shell: |
+    kubectl wait --for=condition=available deployment/{{ n8n_release_name }} \
+      -n {{ n8n_namespace }} \
+      --timeout=600s
+  register: deployment_wait
+  until: deployment_wait.rc == 0
+  retries: 30
+  delay: 10
+  ignore_errors: true
+
+- name: Get deployment status
+  shell: |
+    kubectl get deployment {{ n8n_release_name }} -n {{ n8n_namespace }} \
+      -o jsonpath='{.status.readyReplicas}/{.spec.replicas}'
+  register: deployment_status
+  changed_when: false
+  failed_when: false
+
+- name: Display n8n deployment status
+  debug:
+    msg:
+      - "N8N deployment completed successfully!"
+      - "Namespace: {{ n8n_namespace }}"
+      - "Deployment: {{ n8n_release_name }}"
+      - "Replicas: {{ deployment_status.stdout if deployment_status.rc == 0 else 'Checking...' }}"
+      - "{{ 'Access URL: https://' + n8n_ingress.hostname if n8n_ingress.enabled | bool else 'Service: ' + n8n_release_name + '.' + n8n_namespace + '.svc.cluster.local' }}"
+

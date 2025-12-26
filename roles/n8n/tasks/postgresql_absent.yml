@@ -1,0 +1,33 @@
+---
+# PostgreSQL teardown tasks
+
+- name: Check if PostgreSQL exists
+  shell: kubectl get statefulset {{ n8n_postgresql.release_name }} -n {{ n8n_namespace }} 2>&1
+  register: postgresql_check
+  changed_when: false
+  failed_when: false
+
+- name: Delete PostgreSQL Helm release
+  shell: helm uninstall {{ n8n_postgresql.release_name }} -n {{ n8n_namespace }}
+  when: postgresql_check.rc == 0
+  register: postgresql_delete
+  failed_when: false
+
+- name: Wait for PostgreSQL pods to terminate
+  shell: |
+    kubectl wait --for=delete pod \
+      -l app.kubernetes.io/name=postgresql \
+      -n {{ n8n_namespace }} \
+      --timeout=60s || true
+  when: postgresql_check.rc == 0
+  failed_when: false
+
+- name: Delete PostgreSQL PVCs
+  shell: |
+    kubectl delete pvc -l app.kubernetes.io/name=postgresql -n {{ n8n_namespace }} || true
+  when: postgresql_check.rc == 0
+  failed_when: false
+
+
+
+
